@@ -1,0 +1,169 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{cite}
+
+\begin{document}
+
+\title{Remoção de Neblina em Imagem Única com o\\Dark Channel Prior: uma Reprodução}
+
+\author{\IEEEauthorblockN{Arthur Souza Chagas -- 221037385\\Luidgi Varela Carneiro -- 231011669}
+\IEEEauthorblockA{Introdução ao Processamento de Imagens\\
+Universidade de Brasília (UnB)\\
+Brasília, Brasil}}
+
+\maketitle
+
+\begin{abstract}
+Este trabalho reproduz o método de remoção de neblina proposto por He, Sun e Tang no artigo ``Single Image Haze Removal Using Dark Channel Prior'' (CVPR 2009). O método parte da observação de que, em imagens externas sem neblina, quase toda região contém algum pixel muito escuro em pelo menos um canal de cor. Com essa hipótese, o canal escuro da imagem fornece a luz atmosférica e uma estimativa da transmissão, que é refinada por \emph{soft matting} e usada para recuperar a cena. As quatro etapas foram implementadas em MATLAB com os parâmetros do artigo e testadas em cinco imagens com neblina. Os resultados recuperam cor e contraste, produzem mapas de profundidade coerentes e confirmam a importância do refinamento para evitar halos. Também são discutidas as limitações observadas.
+\end{abstract}
+
+\begin{IEEEkeywords}
+remoção de neblina, dark channel prior, transmissão, soft matting.
+\end{IEEEkeywords}
+
+\section{Introdução}
+
+Imagens de cenas externas são degradadas por neblina, névoa e poluição. As partículas do ar atenuam a luz que vem dos objetos e, ao mesmo tempo, espalham a luz do ambiente em direção à câmera. O resultado é uma imagem com pouco contraste e cores desbotadas, e o efeito cresce com a distância. Como a degradação varia de pixel para pixel conforme a profundidade, técnicas globais de realce, como a correção gama e a equalização de histograma, não conseguem removê-la de forma adequada.
+
+A formação de uma imagem com neblina é descrita pelo modelo
+\begin{equation}
+I(x) = J(x)\,t(x) + A\,\bigl(1 - t(x)\bigr),
+\label{eq:modelo}
+\end{equation}
+em que $I$ é a imagem observada, $J$ é a radiância da cena sem neblina, $A$ é a luz atmosférica (uma cor única para toda a imagem) e $t \in [0,1]$ é a transmissão, a fração da luz da cena que chega à câmera~\cite{he2009}. Em uma atmosfera homogênea, $t(x) = e^{-\beta d(x)}$, em que $d$ é a profundidade e $\beta$ é o coeficiente de espalhamento. Para cada pixel há quatro incógnitas ($J$ nos três canais e $t$) e apenas três observações, de modo que o problema não tem solução sem alguma hipótese adicional sobre a cena.
+
+He, Sun e Tang~\cite{he2009} propõem essa hipótese na forma do \emph{dark channel prior}. O objetivo deste trabalho é implementar o método, reproduzir seus resultados e analisar o papel de cada etapa. A Seção~II descreve o método, a Seção~III a implementação, a Seção~IV os resultados e a Seção~V as conclusões.
+
+\section{Método}
+
+\subsection{Dark channel prior}
+
+O canal escuro de uma imagem $J$ é definido como
+\begin{equation}
+J^{\mathrm{dark}}(x) = \min_{c \in \{r,g,b\}} \Bigl( \min_{y \in \Omega(x)} J^{c}(y) \Bigr),
+\end{equation}
+em que $\Omega(x)$ é uma janela centrada em $x$ (no artigo, de $15\times15$ pixels). Os autores observaram, em cerca de 5000 imagens externas sem neblina, que o canal escuro é quase sempre próximo de zero fora do céu. Isso ocorre porque quase toda janela contém sombras, objetos escuros ou cores saturadas. Em uma imagem com neblina, a luz atmosférica somada clareia esses pixels, e o canal escuro passa a indicar a densidade da neblina.
+
+\subsection{Luz atmosférica}
+
+O pixel mais claro da imagem não é uma boa estimativa de $A$, pois pode pertencer a um objeto branco. O artigo seleciona os 0,1\% pixels mais claros do canal escuro, que correspondem à região mais coberta de neblina, e entre eles escolhe o de maior intensidade na imagem de entrada. A cor desse pixel é tomada como $A$.
+
+\subsection{Estimativa da transmissão}
+
+Dividindo~(\ref{eq:modelo}) por $A^c$, aplicando o mínimo na janela e nos canais e supondo que o canal escuro de $J$ é zero, obtém-se
+\begin{equation}
+\tilde{t}(x) = 1 - \omega \min_{c} \Bigl( \min_{y \in \Omega(x)} \frac{I^{c}(y)}{A^{c}} \Bigr).
+\end{equation}
+O parâmetro $\omega = 0{,}95$ mantém uma pequena parte da neblina, que dá ao observador a percepção de profundidade. Como o mínimo é calculado em janelas, $\tilde{t}$ fica dividida em blocos que não acompanham as bordas dos objetos.
+
+\subsection{Refinamento por soft matting}
+
+O artigo observa que a equação~(\ref{eq:modelo}) tem a mesma forma do problema de \emph{matting}, e refina a transmissão minimizando
+\begin{equation}
+E(t) = t^{T} L\, t + \lambda\,(t - \tilde{t})^{T}(t - \tilde{t}),
+\end{equation}
+em que $L$ é a matriz Laplaciana de matting de Levin \emph{et al.}~\cite{levin2008}. O mínimo é a solução do sistema linear esparso
+\begin{equation}
+(L + \lambda U)\,t = \lambda\,\tilde{t},
+\label{eq:matting}
+\end{equation}
+com $U$ a matriz identidade e $\lambda = 10^{-4}$. A matriz $L$ é montada a partir de janelas $w_k$ de $3\times3$ pixels:
+\begin{equation}
+L_{ij} = \sum_{k \mid (i,j) \in w_k} \Bigl( \delta_{ij} - \frac{1 + (I_i - \mu_k)^{T} M_k^{-1} (I_j - \mu_k)}{|w_k|} \Bigr),
+\end{equation}
+em que $M_k = \Sigma_k + \frac{\varepsilon}{|w_k|} U_3$, e $\mu_k$ e $\Sigma_k$ são a média e a covariância das cores na janela $w_k$. O termo com $L$ faz a transmissão variar apenas onde a cor da imagem varia, de modo que ela passa a seguir as bordas.
+
+\subsection{Recuperação da cena}
+
+Com $A$ e $t$ conhecidos, a cena é obtida invertendo~(\ref{eq:modelo}):
+\begin{equation}
+J(x) = \frac{I(x) - A}{\max\bigl(t(x),\, t_0\bigr)} + A,
+\end{equation}
+em que $t_0 = 0{,}1$ evita a amplificação de ruído onde a transmissão é muito pequena. Como subproduto, $-\ln t$ é proporcional à profundidade $d$, o que fornece um mapa de profundidade relativo.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig/hist_canal_escuro.pdf}
+\caption{Histograma do canal escuro da imagem da cidade antes e depois da remoção da neblina.}
+\label{fig:hist}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig/halo.pdf}
+\caption{Recorte da imagem da cidade recuperada com a transmissão inicial (esquerda) e com a transmissão refinada (direita).}
+\label{fig:halo}
+\end{figure}
+
+\section{Implementação}
+
+O método foi implementado em MATLAB, com uma função para cada etapa: \texttt{canalEscuro}, \texttt{luzAtmosferica}, \texttt{transmissao}, \texttt{softMatting} e \texttt{recuperaCena}. A função \texttt{removeNeblina} executa as quatro etapas em sequência, e o script \texttt{main} processa todas as imagens e salva os resultados intermediários. O código-fonte é entregue separadamente.
+
+O canal escuro usa o mínimo entre os canais seguido de uma erosão morfológica com elemento estruturante quadrado de $15\times15$. No soft matting, a matriz $L$ é montada janela a janela como matriz esparsa, com $\varepsilon = 10^{-7}$, e o sistema~(\ref{eq:matting}) é resolvido diretamente com o operador de divisão à esquerda do MATLAB. O artigo usa o gradiente conjugado pré-condicionado, que converge para a mesma solução. Todos os parâmetros são os do artigo e são os mesmos para todas as imagens: janela de $15\times15$, $\omega = 0{,}95$, $\lambda = 10^{-4}$ e $t_0 = 0{,}1$.
+
+Foram usadas cinco imagens com neblina amplamente empregadas na literatura de remoção de neblina (cidade, floresta, Nova York, praça da Paz Celestial e trem), redimensionadas para 600 pixels no maior lado.
+
+\section{Resultados}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig/etapas.pdf}
+\caption{Etapas do método na imagem da cidade: (a) entrada; (b) canal escuro; (c) transmissão inicial; (d) transmissão refinada; (e) imagem sem neblina; (f) profundidade relativa (claro = longe).}
+\label{fig:etapas}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig/resultados.pdf}
+\caption{Resultados com os mesmos parâmetros nas imagens floresta, Nova York, praça da Paz Celestial e trem.}
+\label{fig:resultados}
+\end{figure*}
+
+A Fig.~\ref{fig:etapas} mostra todas as etapas aplicadas à imagem da cidade. O canal escuro (b) é escuro nas árvores em primeiro plano e fica mais claro à medida que a cena se afasta, exatamente como prevê o prior. A transmissão inicial (c) tem a forma geral correta, mas é dividida em blocos de $15\times15$. Após o soft matting (d), a transmissão acompanha o contorno das árvores e dos prédios. A imagem recuperada (e) apresenta cores e contraste muito superiores aos da entrada, e o mapa de profundidade (f) separa corretamente o primeiro plano do horizonte.
+
+A Fig.~\ref{fig:hist} compara o histograma do canal escuro da imagem da cidade antes e depois do processamento. Na entrada, a mediana do canal escuro é 118 (em uma escala de 0 a 255). Na imagem recuperada, ela cai para 33 e a distribuição se concentra perto de zero, como ocorre nas imagens sem neblina analisadas pelos autores. O valor não chega a zero porque $\omega = 0{,}95$ preserva parte da neblina de propósito.
+
+A Fig.~\ref{fig:halo} mostra a importância do refinamento. Quando a cena é recuperada diretamente com $\tilde{t}$, as janelas que cobrem a borda entre as árvores (próximas) e a rua (distante) recebem a transmissão das árvores. Nessas regiões a neblina não é removida e aparece um halo claro em volta das copas. Com a transmissão refinada, a mudança ocorre exatamente na borda e o halo desaparece. Esse é o mesmo comportamento relatado no artigo.
+
+A Fig.~\ref{fig:resultados} mostra os resultados nas demais imagens. Na floresta, a neblina densa do fundo é reduzida e os troncos distantes ficam visíveis. Em Nova York, que tem neblina leve, o método recupera o contraste dos prédios e a cor do rio sem introduzir artefatos. Na praça da Paz Celestial, a cor amarelada da neblina é removida e o vermelho da construção é recuperado. Em todas as imagens os mapas de profundidade são coerentes com a cena, sem nenhuma informação 3D na entrada.
+
+\begin{table}[!t]
+\centering
+\caption{Luz atmosférica estimada e tempo de processamento}
+\label{tab:A}
+\begin{tabular}{lccc}
+\hline
+Imagem & Linhas$\times$col. & $A$ (R, G, B) & Tempo (s) \\
+\hline
+Cidade & $600\times400$ & (0,68; 0,68; 0,69) & 58 \\
+Floresta & $450\times600$ & (0,92; 0,93; 0,96) & 66 \\
+Nova York & $323\times600$ & (0,62; 0,64; 0,65) & 48 \\
+Paz Celestial & $450\times600$ & (0,91; 0,87; 0,78) & 66 \\
+Trem & $400\times600$ & (1,00; 1,00; 1,00) & 59 \\
+\hline
+\end{tabular}
+\end{table}
+
+A Tabela~\ref{tab:A} lista a luz atmosférica estimada e o tempo de processamento de cada imagem. Os valores de $A$ refletem a cor da neblina em cada cena: neutra na cidade, levemente azulada na floresta e amarelada na praça. Os tempos foram medidos no GNU Octave, compatível com o código em MATLAB. Quase todo o tempo é gasto no soft matting, que resolve um sistema com uma incógnita por pixel.
+
+\subsection{Limitações}
+
+A imagem do trem mostra uma limitação da estimativa de $A$. Os faróis acesos são mais claros que qualquer região de neblina e entram entre os 0,1\% pixels mais claros do canal escuro, de modo que $A$ é estimada como branco puro. A neblina ainda é removida, mas a imagem resultante fica mais escura que o ideal. O artigo também aponta que o prior falha em objetos grandes semelhantes à luz atmosférica e sem sombras, como paredes brancas ou o céu, onde a transmissão é subestimada. Por fim, o custo computacional do soft matting é alto e cresce com o número de pixels, o que limita o tamanho das imagens processadas.
+
+\section{Conclusões}
+
+O método de He, Sun e Tang foi reproduzido com os parâmetros originais e apresentou o comportamento descrito no artigo. A hipótese do canal escuro, apesar de simples, fornece ao mesmo tempo a luz atmosférica e a transmissão, e torna possível remover a neblina a partir de uma única imagem. Os experimentos confirmaram que o canal escuro da imagem recuperada se aproxima de zero e que o refinamento por soft matting é essencial para evitar halos nas bordas de profundidade. Além de recuperar cor e contraste, o método fornece um mapa de profundidade relativo. As principais limitações observadas foram a estimativa incorreta da luz atmosférica na presença de fontes de luz, a falha do prior em grandes regiões claras e o custo computacional do refinamento.
+
+\begin{thebibliography}{2}
+\bibitem{he2009}
+K.~He, J.~Sun, and X.~Tang, ``Single image haze removal using dark channel prior,'' in \emph{Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)}, 2009, pp. 1956--1963.
+
+\bibitem{levin2008}
+A.~Levin, D.~Lischinski, and Y.~Weiss, ``A closed-form solution to natural image matting,'' \emph{IEEE Trans. Pattern Anal. Mach. Intell.}, vol.~30, no.~2, pp. 228--242, Feb. 2008.
+\end{thebibliography}
+
+\end{document}
