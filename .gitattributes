@@ -1,2 +1,3 @@
-relatorio/** linguist-documentation
-*.tex linguist-documentation
+relatorio/** linguist-documentation linguist-detectable=false
+*.tex linguist-documentation linguist-detectable=false
+*.m linguist-language=MATLAB
